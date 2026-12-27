@@ -10,6 +10,8 @@ var ammo := 12
 var wood := 0
 var stamina := 100.0
 var day := 1
+var state_name := "Новый союз"
+var name_input: LineEdit
 var zombies: Array[CharacterBody3D] = []
 var player: CharacterBody3D
 var camera_pivot: Node3D
@@ -151,19 +153,26 @@ func _ui() -> void:
     hud = Label.new()
     hud.add_theme_font_size_override("font_size", 18)
     panel.add_child(hud)
+    name_input = LineEdit.new()
+    name_input.position = Vector2(18, 155)
+    name_input.size = Vector2(360, 42)
+    name_input.placeholder_text = "Введите название государства и нажмите Enter"
+    name_input.visible = false
+    name_input.text_submitted.connect(_set_state_name)
+    layer.add_child(name_input)
     notice = Label.new()
     notice.position = Vector2(18, 110)
     notice.add_theme_font_size_override("font_size", 18)
     layer.add_child(notice)
     var help := Label.new()
-    help.text = "WASD движение | Shift бег | Мышь обзор | ЛКМ удар | E обыск | B строить | 1 еда | 2 вода | F время | F5 сохранить | F9 загрузить | Tab курсор"
+    help.text = "WASD движение | Shift бег | Мышь обзор | ЛКМ удар | E обыск | B строить | 1 еда | 2 вода | F время | G переименовать государство | F5 сохранить | F9 загрузить | Tab курсор"
     help.position = Vector2(18, 850)
     layer.add_child(help)
     _refresh()
 
 func _refresh() -> void:
     if hud:
-        hud.text = "ПОСЛЕДНИЕ 100 000 — 2089\nДень %d | HP %d | Энергия %d | Еда %d | Вода %d\nПатроны %d | Дерево %d | Заражённые %d | Укрытия %d" % [day, hp, int(stamina), food, water, ammo, wood, zombies.size(), buildings.size()]
+        hud.text = "ПОСЛЕДНИЕ 100 000 — 2089\nГосударство: %s\nДень %d | HP %d | Энергия %d | Еда %d | Вода %d\nПатроны %d | Дерево %d | Заражённые %d | Укрытия %d" % [state_name, day, hp, int(stamina), food, water, ammo, wood, zombies.size(), buildings.size()]
 
 func _message(value: String) -> void:
     if notice:
@@ -178,6 +187,14 @@ func _unhandled_input(event: InputEvent) -> void:
         camera_pivot.rotation.x = pitch
     if event is InputEventKey and event.pressed and not event.echo:
         match event.keycode:
+            KEY_G:
+                name_input.visible = not name_input.visible
+                if name_input.visible:
+                    Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+                    name_input.text = state_name
+                    name_input.grab_focus()
+                else:
+                    Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
             KEY_TAB:
                 Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED else Input.MOUSE_MODE_CAPTURED
             KEY_E:
@@ -199,6 +216,17 @@ func _unhandled_input(event: InputEvent) -> void:
                 _load_game()
     if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not dead:
         _attack()
+    _refresh()
+
+func _set_state_name(value: String) -> void:
+    var cleaned := value.strip_edges()
+    if cleaned.is_empty():
+        _message("Название не может быть пустым.")
+        return
+    state_name = cleaned.left(32)
+    name_input.visible = false
+    Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+    _message("Новое название государства: %s" % state_name)
     _refresh()
 
 func _loot() -> void:
@@ -331,7 +359,7 @@ func _check_death() -> void:
         _message("Вы погибли. Нажмите F9, чтобы загрузить сохранение.")
 
 func _save_game() -> void:
-    var data := {"hp": hp, "food": food, "water": water, "ammo": ammo, "wood": wood, "stamina": stamina, "day": day, "player_x": player.position.x, "player_y": player.position.y, "player_z": player.position.z}
+    var data := {"hp": hp, "food": food, "water": water, "ammo": ammo, "wood": wood, "stamina": stamina, "state_name": state_name, "day": day, "player_x": player.position.x, "player_y": player.position.y, "player_z": player.position.z}
     var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
     if file:
         file.store_string(JSON.stringify(data))
@@ -357,6 +385,7 @@ func _load_game() -> void:
     ammo = int(parsed.get("ammo", 12))
     wood = int(parsed.get("wood", 0))
     stamina = float(parsed.get("stamina", 100.0))
+    state_name = str(parsed.get("state_name", "Новый союз"))
     day = int(parsed.get("day", 1))
     player.position = Vector3(float(parsed.get("player_x", 0)), float(parsed.get("player_y", 1)), float(parsed.get("player_z", 0)))
     dead = hp <= 0
