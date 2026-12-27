@@ -2,6 +2,7 @@ extends Node3D
 
 # ПОСЛЕДНИЕ 100 000 — playable prototype systems.
 const SAVE_PATH := "user://last100000_save.json"
+const InventorySystemScript = preload("res://scripts/systems/inventory_system.gd")
 const WORLD_LIMIT := 48.0
 var hp := 100
 var food := 75
@@ -29,6 +30,9 @@ var morale := 70
 var reputation := 0
 var quests_completed := 0
 var quest_active := true
+var inventory = InventorySystemScript.new(24)
+var inventory_open := false
+var inventory_panel: Label
 var player: CharacterBody3D
 var camera_pivot: Node3D
 var hud: Label
@@ -73,6 +77,10 @@ func _ready() -> void:
     randomize()
     _world()
     _player()
+    inventory.add_item("bandage", 2)
+    inventory.add_item("canned_food", 2)
+    inventory.add_item("water", 2)
+    inventory.add_item("ammo", 12)
     _ui()
     for i in range(9):
         _zombie(Vector3(randf_range(-24, 24), 1, randf_range(-24, 24)))
@@ -214,17 +222,25 @@ func _ui() -> void:
     name_input.visible = false
     name_input.text_submitted.connect(_set_state_name)
     layer.add_child(name_input)
+    inventory_panel = Label.new()
+    inventory_panel.position = Vector2(18, 210)
+    inventory_panel.add_theme_font_size_override("font_size", 16)
+    inventory_panel.visible = false
+    layer.add_child(inventory_panel)
     notice = Label.new()
     notice.position = Vector2(18, 110)
     notice.add_theme_font_size_override("font_size", 18)
     layer.add_child(notice)
     var help := Label.new()
-    help.text = "WASD движение | Shift бег | Мышь обзор | ЛКМ атака | Q перезарядка | E обыск | R рекрут | B строить | H ремонт | C аптечка | 1 еда | 2 вода | F день | G название | F5/F9 сохранение | Tab курсор"
+    help.text = "WASD движение | Shift бег | Мышь обзор | ЛКМ атака | E обыск | I инвентарь | 3 бинт | 4 еда | 5 вода | 6 аптечка | L склад | R рекрут | B строить | H ремонт | F5/F9 сохранение"
     help.position = Vector2(18, 850)
     layer.add_child(help)
     _refresh()
 
 func _refresh() -> void:
+    if inventory_panel:
+        inventory_panel.visible = inventory_open
+        inventory_panel.text = "ИНВЕНТАРЬ (I)\n" + inventory.describe() if inventory_open else ""
     if hud:
         hud.text = "ПОСЛЕДНИЕ 100 000 — 2089\nГосударство: %s\nДень %d | HP %d | Энергия %d | Еда %d | Вода %d\nЖители %d | Мораль %d | Репутация %d\nПатроны %d/%d | Аптечки %d | Инфекция %d%% | Дерево %d | Заражённые %d | Укрытия %d" % [state_name, day, hp, int(stamina), food, water, population, morale, reputation, ammo, reserve_ammo, medkits, infection, wood, zombies.size(), buildings.size()]
 
@@ -276,6 +292,14 @@ func _unhandled_input(event: InputEvent) -> void:
                 _reload()
             KEY_C:
                 _craft_medkit()
+            KEY_3:
+                _use_inventory_supply("bandage")
+            KEY_4:
+                _use_inventory_supply("canned_food")
+            KEY_5:
+                _use_inventory_supply("water")
+            KEY_6:
+                _use_inventory_supply("medkit")
             KEY_H:
                 _repair_nearest()
             KEY_V:
@@ -303,6 +327,9 @@ func _unhandled_input(event: InputEvent) -> void:
             KEY_U:
                 _toggle_crouch()
             KEY_I:
+                inventory_open = not inventory_open
+                _message("Инвентарь открыт." if inventory_open else "Инвентарь закрыт.")
+            KEY_L:
                 _use_storage()
             KEY_Y:
                 _whistle()
@@ -359,9 +386,16 @@ func _loot() -> void:
     if nearest:
         resource_nodes.erase(nearest)
         nearest.queue_free()
-        wood += randi_range(2, 5)
-        food += randi_range(1, 3)
-        reserve_ammo += randi_range(3, 8)
+        var found_wood := randi_range(2, 5)
+        var found_food := randi_range(1, 3)
+        var found_ammo := randi_range(3, 8)
+        wood += found_wood
+        food += found_food
+        reserve_ammo += found_ammo
+        inventory.add_item("wood", found_wood)
+        inventory.add_item("canned_food", found_food)
+        inventory.add_item("ammo", found_ammo)
+        inventory.add_item("scrap", randi_range(1, 3))
         _message("Ящик обыскан: ресурсы найдены.")
     else:
         _message("Рядом нет ящиков. Ищите коричневые контейнеры.")
@@ -568,6 +602,35 @@ func _physics_process(delta: float) -> void:
     _refresh()
 
 
+func _use_inventory_supply(item_id: String) -> void:
+    if item_id == "bandage":
+        if hp >= 100 or not inventory.remove_item("bandage", 1):
+            _message("Нет бинта или здоровье уже полное.")
+            return
+        hp = mini(100, hp + 20)
+        _message("Использован бинт: здоровье +20.")
+    elif item_id == "canned_food":
+        if not inventory.remove_item("canned_food", 1):
+            _message("В инвентаре нет консервов.")
+            return
+        food += 15
+        _message("Консервы съедены: запас еды +15.")
+    elif item_id == "water":
+        if not inventory.remove_item("water", 1):
+            _message("В инвентаре нет бутылки воды.")
+            return
+        water += 15
+        _message("Выпита вода: запас воды +15.")
+    elif item_id == "medkit":
+        if hp >= 100 or not inventory.remove_item("medkit", 1):
+            _message("Нет аптечки или здоровье уже полное.")
+            return
+        hp = mini(100, hp + 55)
+        infection = maxi(0, infection - 8)
+        _message("Аптечка использована: здоровье +55, инфекция снижена.")
+    _refresh()
+
+
 func _use_bandage() -> void:
     if bandages <= 0 or hp >= 100:
         _message("Нет бинтов или ранений.")
@@ -751,7 +814,7 @@ func _save_game() -> void:
         "medkits": medkits, "infection": infection, "wood": wood, "stamina": stamina,
         "state_name": state_name, "population": population, "morale": morale,
         "reputation": reputation, "quests_completed": quests_completed, "day": day,
-        "player_x": player.position.x, "player_y": player.position.y, "player_z": player.position.z
+        "player_x": player.position.x, "player_y": player.position.y, "player_z": player.position.z, "inventory": inventory.to_save_data()
     }
     var temp_path := SAVE_PATH + ".tmp"
     var file := FileAccess.open(temp_path, FileAccess.WRITE)
@@ -810,7 +873,7 @@ func _load_game() -> void:
         _message("Сохранение создано более новой версией игры.")
         return
 
-    storage_wood = _save_int(data, "storage_wood", 0, 0, 1000000)
+    inventory.from_save_data(data.get("inventory", []))\n    storage_wood = _save_int(data, "storage_wood", 0, 0, 1000000)
     storage_food = _save_int(data, "storage_food", 0, 0, 1000000)
     storage_water = _save_int(data, "storage_water", 0, 0, 1000000)
     crouching = bool(data.get("crouching", false))
