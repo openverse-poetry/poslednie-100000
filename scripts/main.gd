@@ -10,6 +10,13 @@ var ammo := 12
 var reserve_ammo := 36
 var medkits := 1
 var infection := 0
+var bandages := 2
+var clean_water := 0
+var seeds := 3
+var crops := 0
+var traps := 0
+var experience := 0
+var player_level := 1
 var wood := 0
 var stamina := 100.0
 var day := 1
@@ -32,9 +39,16 @@ var elapsed := 0.0
 var notice_time := 0.0
 var bite_cooldown := 0.0
 var infection_damage_timer := 0.0
+var world_clock := 8.0
+var weather_state := "Ясно"
+var weather_timer := 0.0
+var noise_timer := 0.0
+var dodge_cooldown := 0.0
 var dead := false
 var buildings: Array[Node3D] = []
 var resource_nodes: Array[Node3D] = []
+var farm_plots: Array[Node3D] = []
+var trap_nodes: Array[Node3D] = []
 var survivor_names := ["Анна", "Марк", "Ирина", "Данила", "София", "Лев", "Мира", "Тимур", "Ева", "Роман"]
 var survivor_roles := ["Медик", "Строитель", "Разведчик", "Фермер", "Механик"]
 
@@ -246,16 +260,40 @@ func _unhandled_input(event: InputEvent) -> void:
                     food -= 1
                     hp = mini(100, hp + 15)
             KEY_2:
-                if water > 0:
+                if clean_water > 0:
+                    clean_water -= 1
+                    water = mini(100, water + 15)
+                    _message("Вы выпили очищенную воду.")
+                elif water > 0:
                     water -= 1
                     hp = mini(100, hp + 3)
-                    _message("Вы попили чистой воды.")
+                    _message("Вы выпили сырую воду.")
             KEY_Q:
                 _reload()
             KEY_C:
                 _craft_medkit()
             KEY_H:
                 _repair_nearest()
+            KEY_V:
+                _use_bandage()
+            KEY_P:
+                _purify_water()
+            KEY_O:
+                _cook_food()
+            KEY_N:
+                _plant_crop()
+            KEY_M:
+                _harvest_crop()
+            KEY_X:
+                _place_trap()
+            KEY_T:
+                _sleep()
+            KEY_J:
+                _trade()
+            KEY_K:
+                _daily_quest()
+            KEY_SPACE:
+                _dodge()
             KEY_F5:
                 _save_game()
             KEY_F9:
@@ -372,6 +410,7 @@ func _attack() -> void:
         _message("Нет патронов.")
         return
     ammo -= 1
+    noise_timer = 8.0
     var nearest: CharacterBody3D = null
     var best := 3.8
     for z in zombies:
@@ -408,6 +447,9 @@ func _advance_day() -> void:
         hp = maxi(0, hp - 12)
     if day % 2 == 0:
         _zombie(Vector3(randf_range(-35, 35), 1, randf_range(-35, 35)))
+    for plot in farm_plots:
+        if is_instance_valid(plot):
+            plot.set_meta("growth", int(plot.get_meta("growth", 0)) + 1)
     _check_death()
     _message("Наступил день %d. Запасы уменьшаются." % day)
 
@@ -415,6 +457,14 @@ func _process(delta: float) -> void:
     if dead:
         return
     elapsed += delta
+    world_clock = fmod(world_clock + delta * 0.08, 24.0)
+    weather_timer += delta
+    noise_timer = maxf(0.0, noise_timer - delta)
+    dodge_cooldown = maxf(0.0, dodge_cooldown - delta)
+    if weather_timer >= 60.0:
+        weather_timer = 0.0
+        weather_state = ["Ясно", "Дождь", "Туман", "Холодный ветер"][randi() % 4]
+        _message("Погода изменилась: %s" % weather_state)
     bite_cooldown = maxf(0.0, bite_cooldown - delta)
     notice_time = maxf(0.0, notice_time - delta)
     if notice_time == 0.0 and notice:
@@ -474,7 +524,7 @@ func _physics_process(delta: float) -> void:
             z.velocity.y -= 22.0 * delta
         else:
             z.velocity.y = 0
-        if offset.length() < 28.0 and offset.length() > 1.25:
+        if (offset.length() < 28.0 or noise_timer > 0.0) and offset.length() > 1.25:
             var chase := Vector3(offset.x, 0, offset.z).normalized()
             z.velocity.x = chase.x * 1.65
             z.velocity.z = chase.z * 1.65
@@ -489,6 +539,120 @@ func _physics_process(delta: float) -> void:
     _check_death()
     _refresh()
 
+
+func _use_bandage() -> void:
+    if bandages <= 0 or hp >= 100:
+        _message("Нет бинтов или ранений.")
+        return
+    bandages -= 1
+    hp = mini(100, hp + 18)
+    _message("Раны перевязаны: здоровье +18.")
+
+func _purify_water() -> void:
+    if water < 2:
+        _message("Нужно 2 единицы сырой воды.")
+        return
+    water -= 2
+    clean_water += 1
+    _message("Вода очищена. Нажмите 2, чтобы выпить.")
+
+func _cook_food() -> void:
+    if food < 2 or wood < 1:
+        _message("Для готовки нужны 2 еды и 1 дерево.")
+        return
+    food -= 2
+    wood -= 1
+    food += 4
+    morale = mini(100, morale + 2)
+    _message("Приготовлена горячая еда: чистый прирост +2 еды и +2 морали.")
+
+func _plant_crop() -> void:
+    if seeds <= 0 or wood < 1:
+        _message("Для грядки нужны семена и 1 дерево.")
+        return
+    seeds -= 1
+    wood -= 1
+    var plot := _box(player.global_position + Vector3(0, -0.35, -2.0), Vector3(2.0, 0.25, 2.0), Color(0.25, 0.16, 0.08))
+    plot.set_meta("growth", 0)
+    farm_plots.append(plot)
+    _message("Посажена грядка. Созревание — 3 игровых дня.")
+
+func _harvest_crop() -> void:
+    for plot in farm_plots:
+        if is_instance_valid(plot) and int(plot.get_meta("growth", 0)) >= 3:
+            farm_plots.erase(plot)
+            plot.queue_free()
+            food += 5
+            seeds += 1
+            crops += 1
+            experience += 5
+            _check_level_up()
+            _message("Урожай собран: +5 еды, +1 семя.")
+            return
+    _message("Нет созревших грядок.")
+
+func _place_trap() -> void:
+    if wood < 3:
+        _message("Для ловушки нужно 3 дерева.")
+        return
+    wood -= 3
+    var trap := _box(player.global_position - player.global_transform.basis.z * 2.5 + Vector3(0, 0.12, 0), Vector3(1.3, 0.2, 1.3), Color(0.28, 0.25, 0.16))
+    trap_nodes.append(trap)
+    traps += 1
+    _message("Ловушка установлена.")
+
+func _sleep() -> void:
+    if stamina >= 35.0:
+        _message("Сон доступен при энергии ниже 35.")
+        return
+    stamina = 100.0
+    hp = mini(100, hp + 10)
+    _advance_day()
+    world_clock = 7.0
+    _message("Вы поспали до утра: энергия восстановлена.")
+
+func _trade() -> void:
+    if population < 2:
+        _message("Для торговли нужна община из двух человек.")
+    elif wood >= 3:
+        wood -= 3
+        food += 4
+        reputation += 1
+        _message("Обмен: 3 дерева на 4 еды.")
+    else:
+        _message("Торговцы предлагают 4 еды за 3 дерева.")
+
+func _daily_quest() -> void:
+    if crops >= 1 or reputation >= 5 or zombies.size() <= 5:
+        quests_completed += 1
+        experience += 15
+        reputation += 3
+        food += 5
+        crops = 0
+        _check_level_up()
+        _message("Задание выполнено: +15 XP, +3 репутации, +5 еды.")
+    else:
+        _message("Задание: вырастите урожай, получите 5 репутации или сократите угрозу до 5 заражённых.")
+
+func _dodge() -> void:
+    if dodge_cooldown > 0.0 or stamina < 20.0:
+        _message("Уклонение недоступно: нужна энергия или перезарядка.")
+        return
+    var direction := -player.global_transform.basis.z
+    player.velocity.x = direction.x * 13.0
+    player.velocity.z = direction.z * 13.0
+    stamina -= 20.0
+    dodge_cooldown = 2.0
+    _message("Уклонение выполнено.")
+
+func _check_level_up() -> void:
+    while experience >= player_level * 25:
+        experience -= player_level * 25
+        player_level += 1
+        hp = mini(100, hp + 10)
+        stamina = 100.0
+        _message("Новый уровень: %d." % player_level)
+
 func _check_death() -> void:
     if hp <= 0 and not dead:
         dead = true
@@ -496,7 +660,7 @@ func _check_death() -> void:
         _message("Вы погибли. Нажмите F9, чтобы загрузить сохранение.")
 
 func _save_game() -> void:
-    var data := {"hp": hp, "food": food, "water": water, "ammo": ammo, "reserve_ammo": reserve_ammo, "medkits": medkits, "infection": infection, "wood": wood, "stamina": stamina, "state_name": state_name, "population": population, "morale": morale, "reputation": reputation, "quests_completed": quests_completed, "day": day, "player_x": player.position.x, "player_y": player.position.y, "player_z": player.position.z}
+    var data := {"bandages": bandages, "clean_water": clean_water, "seeds": seeds, "crops": crops, "traps": traps, "experience": experience, "player_level": player_level, "weather_state": weather_state, "world_clock": world_clock, "hp": hp, "food": food, "water": water, "ammo": ammo, "reserve_ammo": reserve_ammo, "medkits": medkits, "infection": infection, "wood": wood, "stamina": stamina, "state_name": state_name, "population": population, "morale": morale, "reputation": reputation, "quests_completed": quests_completed, "day": day, "player_x": player.position.x, "player_y": player.position.y, "player_z": player.position.z}
     var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
     if file:
         file.store_string(JSON.stringify(data))
@@ -516,6 +680,15 @@ func _load_game() -> void:
     if typeof(parsed) != TYPE_DICTIONARY:
         _message("Файл сохранения повреждён.")
         return
+    bandages = int(parsed.get("bandages", 2))
+    clean_water = int(parsed.get("clean_water", 0))
+    seeds = int(parsed.get("seeds", 3))
+    crops = int(parsed.get("crops", 0))
+    traps = int(parsed.get("traps", 0))
+    experience = int(parsed.get("experience", 0))
+    player_level = maxi(1, int(parsed.get("player_level", 1)))
+    weather_state = str(parsed.get("weather_state", "Ясно"))
+    world_clock = float(parsed.get("world_clock", 8.0))
     hp = int(parsed.get("hp", 100))
     food = int(parsed.get("food", 75))
     water = int(parsed.get("water", 75))
