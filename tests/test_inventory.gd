@@ -3,6 +3,9 @@ extends SceneTree
 const Inventory = preload("res://scripts/systems/inventory_system.gd")
 
 func _initialize() -> void:
+    call_deferred("_run_tests")
+
+func _run_tests() -> void:
     var inventory = Inventory.new(2)
     assert(inventory.add_item("wood", 55) == 0)
     assert(inventory.count_item("wood") == 55)
