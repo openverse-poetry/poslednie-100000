@@ -8,6 +8,7 @@ var food := 75
 var water := 75
 var ammo := 12
 var wood := 0
+var stamina := 100.0
 var day := 1
 var zombies: Array[CharacterBody3D] = []
 var player: CharacterBody3D
@@ -258,6 +259,7 @@ func _advance_day() -> void:
     day += 1
     food = maxi(0, food - 3)
     water = maxi(0, water - 4)
+    stamina = minf(100.0, stamina + 20.0)
     if food == 0:
         hp = maxi(0, hp - 10)
     if water == 0:
@@ -285,7 +287,12 @@ func _physics_process(delta: float) -> void:
         return
     var input_vector := Vector2(Input.get_action_strength("move_right") - Input.get_action_strength("move_left"), Input.get_action_strength("move_back") - Input.get_action_strength("move_forward")).normalized()
     var direction := (player.transform.basis * Vector3(input_vector.x, 0, input_vector.y)).normalized()
-    var speed := 8.5 if Input.is_key_pressed(KEY_SHIFT) else 5.0
+    var sprinting := Input.is_key_pressed(KEY_SHIFT) and stamina > 1.0 and input_vector.length() > 0.0
+    var speed := 8.5 if sprinting else 5.0
+    if sprinting:
+        stamina = maxf(0.0, stamina - 24.0 * delta)
+    else:
+        stamina = minf(100.0, stamina + 13.0 * delta)
     player.velocity.x = direction.x * speed
     player.velocity.z = direction.z * speed
     if not player.is_on_floor():
@@ -322,7 +329,7 @@ func _check_death() -> void:
         _message("Вы погибли. Нажмите F9, чтобы загрузить сохранение.")
 
 func _save_game() -> void:
-    var data := {"hp": hp, "food": food, "water": water, "ammo": ammo, "wood": wood, "day": day, "player_x": player.position.x, "player_y": player.position.y, "player_z": player.position.z}
+    var data := {"hp": hp, "food": food, "water": water, "ammo": ammo, "wood": wood, "stamina": stamina, "day": day, "player_x": player.position.x, "player_y": player.position.y, "player_z": player.position.z}
     var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
     if file:
         file.store_string(JSON.stringify(data))
@@ -347,6 +354,7 @@ func _load_game() -> void:
     water = int(parsed.get("water", 75))
     ammo = int(parsed.get("ammo", 12))
     wood = int(parsed.get("wood", 0))
+    stamina = float(parsed.get("stamina", 100.0))
     day = int(parsed.get("day", 1))
     player.position = Vector3(float(parsed.get("player_x", 0)), float(parsed.get("player_y", 1)), float(parsed.get("player_z", 0)))
     dead = hp <= 0
