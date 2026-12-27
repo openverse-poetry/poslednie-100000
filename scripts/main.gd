@@ -13,6 +13,12 @@ var day := 1
 var state_name := "Новый союз"
 var name_input: LineEdit
 var zombies: Array[CharacterBody3D] = []
+var survivors: Array[CharacterBody3D] = []
+var population := 1
+var morale := 70
+var reputation := 0
+var quests_completed := 0
+var quest_active := true
 var player: CharacterBody3D
 var camera_pivot: Node3D
 var hud: Label
@@ -46,6 +52,8 @@ func _ready() -> void:
     _ui()
     for i in range(9):
         _zombie(Vector3(randf_range(-24, 24), 1, randf_range(-24, 24)))
+    for i in range(6):
+        _survivor(Vector3(randf_range(-30, 30), 1, randf_range(-30, 30)))
     for i in range(18):
         var p := Vector3(randf_range(-42, 42), 0, randf_range(-42, 42))
         if Vector2(p.x, p.z).length() > 9:
@@ -139,6 +147,25 @@ func _zombie(p: Vector3) -> void:
     add_child(z)
     zombies.append(z)
 
+func _survivor(p: Vector3) -> void:
+    var npc := CharacterBody3D.new()
+    npc.name = "SurvivorNPC"
+    npc.position = p
+    var mesh_instance := MeshInstance3D.new()
+    mesh_instance.mesh = CapsuleMesh.new()
+    var material := StandardMaterial3D.new()
+    material.albedo_color = Color(0.25, 0.48, 0.68)
+    mesh_instance.material_override = material
+    npc.add_child(mesh_instance)
+    var collision := CollisionShape3D.new()
+    var shape := CapsuleShape3D.new()
+    shape.height = 1.8
+    shape.radius = 0.4
+    collision.shape = shape
+    npc.add_child(collision)
+    add_child(npc)
+    survivors.append(npc)
+
 func _resource(p: Vector3) -> void:
     var node := _box(p + Vector3(0, 0.55, 0), Vector3(0.9, 1.1, 0.9), Color(0.42, 0.27, 0.13))
     node.name = "SupplyCrate"
@@ -165,14 +192,14 @@ func _ui() -> void:
     notice.add_theme_font_size_override("font_size", 18)
     layer.add_child(notice)
     var help := Label.new()
-    help.text = "WASD движение | Shift бег | Мышь обзор | ЛКМ удар | E обыск | B строить | 1 еда | 2 вода | F время | G переименовать государство | F5 сохранить | F9 загрузить | Tab курсор"
+    help.text = "WASD движение | Shift бег | Мышь обзор | ЛКМ атака | E обыск | R рекрут | B строить | 1 еда | 2 вода | F день | G название | F5/F9 сохранение | Tab курсор"
     help.position = Vector2(18, 850)
     layer.add_child(help)
     _refresh()
 
 func _refresh() -> void:
     if hud:
-        hud.text = "ПОСЛЕДНИЕ 100 000 — 2089\nГосударство: %s\nДень %d | HP %d | Энергия %d | Еда %d | Вода %d\nПатроны %d | Дерево %d | Заражённые %d | Укрытия %d" % [state_name, day, hp, int(stamina), food, water, ammo, wood, zombies.size(), buildings.size()]
+        hud.text = "ПОСЛЕДНИЕ 100 000 — 2089\nГосударство: %s\nДень %d | HP %d | Энергия %d | Еда %d | Вода %d\nЖители %d | Мораль %d | Репутация %d\nПатроны %d | Дерево %d | Заражённые %d | Укрытия %d" % [state_name, day, hp, int(stamina), food, water, population, morale, reputation, ammo, wood, zombies.size(), buildings.size()]
 
 func _message(value: String) -> void:
     if notice:
@@ -199,6 +226,8 @@ func _unhandled_input(event: InputEvent) -> void:
                 Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED else Input.MOUSE_MODE_CAPTURED
             KEY_E:
                 _loot()
+            KEY_R:
+                _recruit_survivor()
             KEY_B:
                 _build()
             KEY_F:
@@ -227,6 +256,27 @@ func _set_state_name(value: String) -> void:
     name_input.visible = false
     Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
     _message("Новое название государства: %s" % state_name)
+    _refresh()
+
+func _recruit_survivor() -> void:
+    var nearest: CharacterBody3D = null
+    var best := 3.5
+    for npc in survivors:
+        if not is_instance_valid(npc):
+            continue
+        var distance := player.global_position.distance_to(npc.global_position)
+        if distance < best:
+            best = distance
+            nearest = npc
+    if nearest == null:
+        _message("Рядом нет выживших. Ищите людей в синей одежде.")
+        return
+    survivors.erase(nearest)
+    nearest.queue_free()
+    population += 1
+    morale = mini(100, morale + 5)
+    reputation += 2
+    _message("Выживший вступил в общину. Население: %d" % population)
     _refresh()
 
 func _loot() -> void:
@@ -285,8 +335,12 @@ func _attack() -> void:
 
 func _advance_day() -> void:
     day += 1
-    food = maxi(0, food - 3)
-    water = maxi(0, water - 4)
+    food = maxi(0, food - (2 + population))
+    water = maxi(0, water - (2 + population))
+    if food == 0 or water == 0:
+        morale = maxi(0, morale - 12)
+    else:
+        morale = mini(100, morale + 4)
     stamina = minf(100.0, stamina + 20.0)
     if food == 0:
         hp = maxi(0, hp - 10)
@@ -359,7 +413,7 @@ func _check_death() -> void:
         _message("Вы погибли. Нажмите F9, чтобы загрузить сохранение.")
 
 func _save_game() -> void:
-    var data := {"hp": hp, "food": food, "water": water, "ammo": ammo, "wood": wood, "stamina": stamina, "state_name": state_name, "day": day, "player_x": player.position.x, "player_y": player.position.y, "player_z": player.position.z}
+    var data := {"hp": hp, "food": food, "water": water, "ammo": ammo, "wood": wood, "stamina": stamina, "state_name": state_name, "population": population, "morale": morale, "reputation": reputation, "quests_completed": quests_completed, "day": day, "player_x": player.position.x, "player_y": player.position.y, "player_z": player.position.z}
     var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
     if file:
         file.store_string(JSON.stringify(data))
@@ -386,6 +440,10 @@ func _load_game() -> void:
     wood = int(parsed.get("wood", 0))
     stamina = float(parsed.get("stamina", 100.0))
     state_name = str(parsed.get("state_name", "Новый союз"))
+    population = maxi(1, int(parsed.get("population", 1)))
+    morale = clampi(int(parsed.get("morale", 70)), 0, 100)
+    reputation = int(parsed.get("reputation", 0))
+    quests_completed = int(parsed.get("quests_completed", 0))
     day = int(parsed.get("day", 1))
     player.position = Vector3(float(parsed.get("player_x", 0)), float(parsed.get("player_y", 1)), float(parsed.get("player_z", 0)))
     dead = hp <= 0
