@@ -2,6 +2,7 @@ extends Node3D
 
 # ПОСЛЕДНИЕ 100 000 — playable prototype systems.
 const SAVE_PATH := "user://last100000_save.json"
+const InventorySystemScript = preload("res://scripts/systems/inventory_system.gd")
 const WORLD_LIMIT := 48.0
 var hp := 100
 var food := 75
@@ -29,6 +30,9 @@ var morale := 70
 var reputation := 0
 var quests_completed := 0
 var quest_active := true
+var inventory = InventorySystemScript.new(24)
+var inventory_open := false
+var inventory_panel: Label
 var player: CharacterBody3D
 var camera_pivot: Node3D
 var hud: Label
@@ -73,6 +77,10 @@ func _ready() -> void:
     randomize()
     _world()
     _player()
+    inventory.add_item("bandage", 2)
+    inventory.add_item("canned_food", 2)
+    inventory.add_item("water", 2)
+    inventory.add_item("ammo", 12)
     _ui()
     for i in range(9):
         _zombie(Vector3(randf_range(-24, 24), 1, randf_range(-24, 24)))
@@ -751,7 +759,7 @@ func _save_game() -> void:
         "medkits": medkits, "infection": infection, "wood": wood, "stamina": stamina,
         "state_name": state_name, "population": population, "morale": morale,
         "reputation": reputation, "quests_completed": quests_completed, "day": day,
-        "player_x": player.position.x, "player_y": player.position.y, "player_z": player.position.z
+        "player_x": player.position.x, "player_y": player.position.y, "player_z": player.position.z, "inventory": inventory.to_save_data()
     }
     var temp_path := SAVE_PATH + ".tmp"
     var file := FileAccess.open(temp_path, FileAccess.WRITE)
@@ -810,7 +818,7 @@ func _load_game() -> void:
         _message("Сохранение создано более новой версией игры.")
         return
 
-    storage_wood = _save_int(data, "storage_wood", 0, 0, 1000000)
+    inventory.from_save_data(data.get("inventory", []))\n    storage_wood = _save_int(data, "storage_wood", 0, 0, 1000000)
     storage_food = _save_int(data, "storage_food", 0, 0, 1000000)
     storage_water = _save_int(data, "storage_water", 0, 0, 1000000)
     crouching = bool(data.get("crouching", false))
