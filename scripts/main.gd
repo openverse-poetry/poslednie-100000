@@ -1,164 +1,352 @@
 extends Node3D
-var hp=100
-var food=50
-var water=60
-var ammo=12
-var wood=0
-var day=1
-var zombies=[]
+
+# ПОСЛЕДНИЕ 100 000 — playable prototype systems.
+const SAVE_PATH := "user://last100000_save.json"
+const WORLD_LIMIT := 48.0
+var hp := 100
+var food := 75
+var water := 75
+var ammo := 12
+var wood := 0
+var day := 1
+var zombies: Array[CharacterBody3D] = []
 var player: CharacterBody3D
 var camera_pivot: Node3D
 var hud: Label
-var yaw=0.0
-var pitch=-0.2
-func _ready():
+var notice: Label
+var yaw := 0.0
+var pitch := -0.2
+var elapsed := 0.0
+var notice_time := 0.0
+var dead := false
+var buildings: Array[Node3D] = []
+var resource_nodes: Array[Node3D] = []
+
+func _enter_tree() -> void:
+    _bind_key("move_forward", KEY_W)
+    _bind_key("move_back", KEY_S)
+    _bind_key("move_left", KEY_A)
+    _bind_key("move_right", KEY_D)
+
+func _bind_key(action: String, keycode: Key) -> void:
+    if not InputMap.has_action(action):
+        InputMap.add_action(action)
+    var event := InputEventKey.new()
+    event.physical_keycode = keycode
+    InputMap.action_add_event(action, event)
+
+func _ready() -> void:
+    randomize()
     _world()
     _player()
     _ui()
-    for i in range(7):
-        _zombie(Vector3(randf_range(-18,18),1,randf_range(-18,18)))
-    Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
-func _world():
-    var env=WorldEnvironment.new()
-    var e=Environment.new()
-    e.background_mode=Environment.BG_SKY
-    e.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
-    e.ambient_light_color=Color(0.5,0.55,0.52)
-    env.environment=e
-    add_child(env)
-    var sun=DirectionalLight3D.new()
-    sun.rotation_degrees=Vector3(-50,-30,0)
-    add_child(sun)
-    _box(Vector3(0,-0.5,0),Vector3(100,1,100),Color(0.16,0.22,0.16))
-    for i in range(40):
-        var p=Vector3(randf_range(-45,45),0,randf_range(-45,45))
-        if Vector2(p.x,p.z).length()<8: continue
-        _box(p+Vector3(0,1.3,0),Vector3(0.7,2.6,0.7),Color(0.25,0.16,0.1))
-        _box(p+Vector3(0,3.2,0),Vector3(3.2,3.5,3.2),Color(0.12,0.24,0.15))
     for i in range(9):
-        _box(Vector3(randf_range(-30,30),1,randf_range(-30,30)),Vector3(4,2,4),Color(0.3,0.32,0.3))
-func _box(p,size,color):
-    var b=StaticBody3D.new()
-    b.position=p
-    var m=MeshInstance3D.new()
-    var mesh=BoxMesh.new()
-    mesh.size=size
-    m.mesh=mesh
-    var mat=StandardMaterial3D.new()
-    mat.albedo_color=color
-    m.material_override=mat
-    b.add_child(m)
-    var c=CollisionShape3D.new()
-    var s=BoxShape3D.new()
-    s.size=size
-    c.shape=s
-    b.add_child(c)
-    add_child(b)
-func _player():
-    player=CharacterBody3D.new()
-    player.position=Vector3(0,1,0)
-    var m=MeshInstance3D.new()
-    m.mesh=CapsuleMesh.new()
-    player.add_child(m)
-    var c=CollisionShape3D.new()
-    c.shape=CapsuleShape3D.new()
-    player.add_child(c)
+        _zombie(Vector3(randf_range(-24, 24), 1, randf_range(-24, 24)))
+    for i in range(18):
+        var p := Vector3(randf_range(-42, 42), 0, randf_range(-42, 42))
+        if Vector2(p.x, p.z).length() > 9:
+            _resource(p)
+    Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+    _message("2089 год. Найдите припасы и продержитесь до рассвета.")
+
+func _world() -> void:
+    var env := WorldEnvironment.new()
+    var e := Environment.new()
+    e.background_mode = Environment.BG_SKY
+    e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+    e.ambient_light_color = Color(0.42, 0.48, 0.46)
+    e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+    env.environment = e
+    add_child(env)
+    var sun := DirectionalLight3D.new()
+    sun.rotation_degrees = Vector3(-48, -32, 0)
+    sun.shadow_enabled = true
+    add_child(sun)
+    _box(Vector3(0, -0.5, 0), Vector3(100, 1, 100), Color(0.16, 0.22, 0.16))
+    for i in range(48):
+        var p := Vector3(randf_range(-45, 45), 0, randf_range(-45, 45))
+        if Vector2(p.x, p.z).length() < 8:
+            continue
+        _box(p + Vector3(0, 1.2, 0), Vector3(0.65, 2.4, 0.65), Color(0.24, 0.15, 0.1))
+        _box(p + Vector3(0, 3.0, 0), Vector3(3.0, 3.2, 3.0), Color(0.1, 0.22, 0.13))
+    for i in range(10):
+        _box(Vector3(randf_range(-34, 34), 1, randf_range(-34, 34)), Vector3(4, 2, 4), Color(0.29, 0.31, 0.3))
+
+func _box(p: Vector3, size: Vector3, color: Color) -> StaticBody3D:
+    var body := StaticBody3D.new()
+    body.position = p
+    var mesh_instance := MeshInstance3D.new()
+    var mesh := BoxMesh.new()
+    mesh.size = size
+    mesh_instance.mesh = mesh
+    var material := StandardMaterial3D.new()
+    material.albedo_color = color
+    mesh_instance.material_override = material
+    body.add_child(mesh_instance)
+    var collision := CollisionShape3D.new()
+    var shape := BoxShape3D.new()
+    shape.size = size
+    collision.shape = shape
+    body.add_child(collision)
+    add_child(body)
+    return body
+
+func _player() -> void:
+    player = CharacterBody3D.new()
+    player.name = "Survivor"
+    player.position = Vector3(0, 1, 0)
+    var mesh_instance := MeshInstance3D.new()
+    mesh_instance.mesh = CapsuleMesh.new()
+    var material := StandardMaterial3D.new()
+    material.albedo_color = Color(0.22, 0.34, 0.42)
+    mesh_instance.material_override = material
+    player.add_child(mesh_instance)
+    var collision := CollisionShape3D.new()
+    var shape := CapsuleShape3D.new()
+    shape.height = 1.8
+    shape.radius = 0.42
+    collision.shape = shape
+    player.add_child(collision)
     add_child(player)
-    camera_pivot=Node3D.new()
-    camera_pivot.position.y=0.6
+    camera_pivot = Node3D.new()
+    camera_pivot.position.y = 0.65
     player.add_child(camera_pivot)
-    var cam=Camera3D.new()
-    cam.position=Vector3(0,2.2,5)
-    cam.rotation_degrees.x=-12
-    cam.current=true
-    camera_pivot.add_child(cam)
-func _zombie(p):
-    var z=CharacterBody3D.new()
-    z.position=p
-    var m=MeshInstance3D.new()
-    m.mesh=CapsuleMesh.new()
-    var mat=StandardMaterial3D.new()
-    mat.albedo_color=Color(0.35,0.48,0.24)
-    m.material_override=mat
-    z.add_child(m)
-    var c=CollisionShape3D.new()
-    c.shape=CapsuleShape3D.new()
-    z.add_child(c)
+    var camera := Camera3D.new()
+    camera.position = Vector3(0, 2.1, 5.2)
+    camera.rotation_degrees.x = -14
+    camera.current = true
+    camera_pivot.add_child(camera)
+
+func _zombie(p: Vector3) -> void:
+    var z := CharacterBody3D.new()
+    z.position = p
+    var mesh_instance := MeshInstance3D.new()
+    mesh_instance.mesh = CapsuleMesh.new()
+    var material := StandardMaterial3D.new()
+    material.albedo_color = Color(0.35, 0.48, 0.24)
+    mesh_instance.material_override = material
+    z.add_child(mesh_instance)
+    var collision := CollisionShape3D.new()
+    var shape := CapsuleShape3D.new()
+    shape.height = 1.9
+    shape.radius = 0.45
+    collision.shape = shape
+    z.add_child(collision)
     add_child(z)
     zombies.append(z)
-func _ui():
-    var layer=CanvasLayer.new()
+
+func _resource(p: Vector3) -> void:
+    var node := _box(p + Vector3(0, 0.55, 0), Vector3(0.9, 1.1, 0.9), Color(0.42, 0.27, 0.13))
+    node.name = "SupplyCrate"
+    resource_nodes.append(node)
+
+func _ui() -> void:
+    var layer := CanvasLayer.new()
     add_child(layer)
-    var panel=PanelContainer.new()
-    panel.position=Vector2(18,18)
+    var panel := PanelContainer.new()
+    panel.position = Vector2(18, 18)
     layer.add_child(panel)
-    hud=Label.new()
+    hud = Label.new()
+    hud.add_theme_font_size_override("font_size", 18)
     panel.add_child(hud)
-    var help=Label.new()
-    help.text="WASD движение | Shift бег | ЛКМ атака | E ресурсы | F час | Tab курсор | 1 еда | 2 вода"
-    help.position=Vector2(18,860)
+    notice = Label.new()
+    notice.position = Vector2(18, 110)
+    notice.add_theme_font_size_override("font_size", 18)
+    layer.add_child(notice)
+    var help := Label.new()
+    help.text = "WASD движение | Shift бег | Мышь обзор | ЛКМ удар | E обыск | B строить | 1 еда | 2 вода | F время | F5 сохранить | F9 загрузить | Tab курсор"
+    help.position = Vector2(18, 850)
     layer.add_child(help)
     _refresh()
-func _refresh():
-    hud.text="ПОСЛЕДНИЕ 100 000 — 2089\nДень %d | Здоровье %d | Еда %d | Вода %d\nПатроны %d | Дерево %d | Заражённые %d" % [day,hp,food,water,ammo,wood,zombies.size()]
-func _unhandled_input(event):
-    if event is InputEventMouseMotion and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:
-        yaw-=event.relative.x*0.0025
-        pitch=clamp(pitch-event.relative.y*0.0025,-0.8,0.3)
-        player.rotation.y=yaw
-        camera_pivot.rotation.x=pitch
+
+func _refresh() -> void:
+    if hud:
+        hud.text = "ПОСЛЕДНИЕ 100 000 — 2089\nДень %d | HP %d | Еда %d | Вода %d\nПатроны %d | Дерево %d | Заражённые %d | Укрытия %d" % [day, hp, food, water, ammo, wood, zombies.size(), buildings.size()]
+
+func _message(value: String) -> void:
+    if notice:
+        notice.text = value
+        notice_time = 3.0
+
+func _unhandled_input(event: InputEvent) -> void:
+    if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not dead:
+        yaw -= event.relative.x * 0.0025
+        pitch = clamp(pitch - event.relative.y * 0.0025, -0.8, 0.3)
+        player.rotation.y = yaw
+        camera_pivot.rotation.x = pitch
     if event is InputEventKey and event.pressed and not event.echo:
-        if event.keycode==KEY_TAB:
-            Input.mouse_mode=Input.MOUSE_MODE_VISIBLE if Input.mouse_mode==Input.MOUSE_MODE_CAPTURED else Input.MOUSE_MODE_CAPTURED
-        elif event.keycode==KEY_E:
-            wood+=randi_range(1,4)
-        elif event.keycode==KEY_F:
-            day+=1
-            food=maxi(0,food-2)
-            water=maxi(0,water-2)
-            if food==0 or water==0: hp=maxi(0,hp-8)
-        elif event.keycode==KEY_1 and food>0:
-            food-=1
-            hp=mini(100,hp+12)
-        elif event.keycode==KEY_2 and water>0:
-            water-=1
-    if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:
+        match event.keycode:
+            KEY_TAB:
+                Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED else Input.MOUSE_MODE_CAPTURED
+            KEY_E:
+                _loot()
+            KEY_B:
+                _build()
+            KEY_F:
+                _advance_day()
+            KEY_1:
+                if food > 0 and hp > 0:
+                    food -= 1
+                    hp = mini(100, hp + 15)
+            KEY_2:
+                if water > 0:
+                    water -= 1
+            KEY_F5:
+                _save_game()
+            KEY_F9:
+                _load_game()
+    if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not dead:
         _attack()
     _refresh()
-func _attack():
-    if ammo<=0: return
-    ammo-=1
-    var nearest=3.5
-    var target=null
+
+func _loot() -> void:
+    var nearest: Node3D = null
+    var best := 3.0
+    for node in resource_nodes:
+        if not is_instance_valid(node):
+            continue
+        var distance := player.global_position.distance_to(node.global_position)
+        if distance < best:
+            best = distance
+            nearest = node
+    if nearest:
+        resource_nodes.erase(nearest)
+        nearest.queue_free()
+        wood += randi_range(2, 5)
+        food += randi_range(1, 3)
+        ammo += randi_range(0, 2)
+        _message("Ящик обыскан: ресурсы найдены.")
+    else:
+        _message("Рядом нет ящиков. Ищите коричневые контейнеры.")
+
+func _build() -> void:
+    if wood < 5:
+        _message("Для баррикады нужно 5 дерева.")
+        return
+    var forward := -player.global_transform.basis.z
+    var place := player.global_position + forward * 2.5
+    place.y = 0.9
+    var wall := _box(place, Vector3(2.8, 1.8, 0.35), Color(0.34, 0.22, 0.12))
+    wall.name = "PlayerBarricade"
+    buildings.append(wall)
+    wood -= 5
+    _message("Баррикада построена. Осталось дерева: %d" % wood)
+
+func _attack() -> void:
+    if ammo <= 0:
+        _message("Нет патронов.")
+        return
+    ammo -= 1
+    var nearest: CharacterBody3D = null
+    var best := 3.8
     for z in zombies:
-        if not is_instance_valid(z): continue
-        var d=player.global_position.distance_to(z.global_position)
-        if d<nearest:
-            nearest=d
-            target=z
-    if target:
-        zombies.erase(target)
-        target.queue_free()
-func _physics_process(delta):
-    var v=Vector2(Input.get_action_strength("move_right")-Input.get_action_strength("move_left"),Input.get_action_strength("move_back")-Input.get_action_strength("move_forward")).normalized()
-    var dir=(player.transform.basis*Vector3(v.x,0,v.y)).normalized()
-    var speed=9.0 if Input.is_key_pressed(KEY_SHIFT) else 5.5
-    player.velocity.x=dir.x*speed
-    player.velocity.z=dir.z*speed
-    player.velocity.y-=20*delta
-    player.move_and_slide()
-    for z in zombies:
-        if not is_instance_valid(z): continue
-        var offset=player.global_position-z.global_position
-        if offset.length()<22 and offset.length()>1.4:
-            z.velocity=offset.normalized()*1.5
-            z.move_and_slide()
-        elif offset.length()<=1.4:
-            hp=maxi(0,hp-1)
+        if not is_instance_valid(z):
+            continue
+        var distance := player.global_position.distance_to(z.global_position)
+        if distance < best:
+            best = distance
+            nearest = z
+    if nearest:
+        zombies.erase(nearest)
+        nearest.queue_free()
+        _message("Заражённый остановлен.")
+    else:
+        _message("Выстрел в пустоту. Подойдите ближе.")
+
+func _advance_day() -> void:
+    day += 1
+    food = maxi(0, food - 3)
+    water = maxi(0, water - 4)
+    if food == 0:
+        hp = maxi(0, hp - 10)
+    if water == 0:
+        hp = maxi(0, hp - 12)
+    if day % 2 == 0:
+        _zombie(Vector3(randf_range(-35, 35), 1, randf_range(-35, 35)))
+    _check_death()
+    _message("Наступил день %d. Запасы уменьшаются." % day)
+
+func _process(delta: float) -> void:
+    if dead:
+        return
+    elapsed += delta
+    notice_time = maxf(0.0, notice_time - delta)
+    if notice_time == 0.0 and notice:
+        notice.text = ""
+    if elapsed >= 45.0:
+        elapsed = 0.0
+        _advance_day()
     _refresh()
-func _enter_tree():
-    for pair in [["move_forward",KEY_W],["move_back",KEY_S],["move_left",KEY_A],["move_right",KEY_D]]:
-        if not InputMap.has_action(pair[0]): InputMap.add_action(pair[0])
-        var key=InputEventKey.new()
-        key.physical_keycode=pair[1]
-        InputMap.action_add_event(pair[0],key)
+
+func _physics_process(delta: float) -> void:
+    if dead or not is_instance_valid(player):
+        return
+    var input_vector := Vector2(Input.get_action_strength("move_right") - Input.get_action_strength("move_left"), Input.get_action_strength("move_back") - Input.get_action_strength("move_forward")).normalized()
+    var direction := (player.transform.basis * Vector3(input_vector.x, 0, input_vector.y)).normalized()
+    var speed := 8.5 if Input.is_key_pressed(KEY_SHIFT) else 5.0
+    player.velocity.x = direction.x * speed
+    player.velocity.z = direction.z * speed
+    if not player.is_on_floor():
+        player.velocity.y -= 22.0 * delta
+    else:
+        player.velocity.y = 0
+    player.move_and_slide()
+    player.global_position.x = clamp(player.global_position.x, -WORLD_LIMIT, WORLD_LIMIT)
+    player.global_position.z = clamp(player.global_position.z, -WORLD_LIMIT, WORLD_LIMIT)
+    for z in zombies:
+        if not is_instance_valid(z):
+            continue
+        var offset := player.global_position - z.global_position
+        if not z.is_on_floor():
+            z.velocity.y -= 22.0 * delta
+        else:
+            z.velocity.y = 0
+        if offset.length() < 28.0 and offset.length() > 1.25:
+            var chase := Vector3(offset.x, 0, offset.z).normalized()
+            z.velocity.x = chase.x * 1.65
+            z.velocity.z = chase.z * 1.65
+        elif offset.length() <= 1.25:
+            z.velocity.x = 0
+            z.velocity.z = 0
+            hp = maxi(0, hp - 8 * delta)
+        z.move_and_slide()
+    _check_death()
+    _refresh()
+
+func _check_death() -> void:
+    if hp <= 0 and not dead:
+        dead = true
+        Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+        _message("Вы погибли. Нажмите F9, чтобы загрузить сохранение.")
+
+func _save_game() -> void:
+    var data := {"hp": hp, "food": food, "water": water, "ammo": ammo, "wood": wood, "day": day, "player_x": player.position.x, "player_y": player.position.y, "player_z": player.position.z}
+    var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+    if file:
+        file.store_string(JSON.stringify(data))
+        _message("Игра сохранена.")
+    else:
+        _message("Не удалось сохранить игру.")
+
+func _load_game() -> void:
+    if not FileAccess.file_exists(SAVE_PATH):
+        _message("Сохранение не найдено. Нажмите F5 для сохранения.")
+        return
+    var file := FileAccess.open(SAVE_PATH, FileAccess.READ)
+    if not file:
+        _message("Не удалось открыть сохранение.")
+        return
+    var parsed: Variant = JSON.parse_string(file.get_as_text())
+    if typeof(parsed) != TYPE_DICTIONARY:
+        _message("Файл сохранения повреждён.")
+        return
+    hp = int(parsed.get("hp", 100))
+    food = int(parsed.get("food", 75))
+    water = int(parsed.get("water", 75))
+    ammo = int(parsed.get("ammo", 12))
+    wood = int(parsed.get("wood", 0))
+    day = int(parsed.get("day", 1))
+    player.position = Vector3(float(parsed.get("player_x", 0)), float(parsed.get("player_y", 1)), float(parsed.get("player_z", 0)))
+    dead = hp <= 0
+    _message("Сохранение загружено.")
+    _refresh()
