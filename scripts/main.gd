@@ -31,6 +31,7 @@ var pitch := -0.2
 var elapsed := 0.0
 var notice_time := 0.0
 var bite_cooldown := 0.0
+var infection_damage_timer := 0.0
 var dead := false
 var buildings: Array[Node3D] = []
 var resource_nodes: Array[Node3D] = []
@@ -310,7 +311,7 @@ func _loot() -> void:
         nearest.queue_free()
         wood += randi_range(2, 5)
         food += randi_range(1, 3)
-        ammo += randi_range(0, 2)
+        reserve_ammo += randi_range(3, 8)
         _message("Ящик обыскан: ресурсы найдены.")
     else:
         _message("Рядом нет ящиков. Ищите коричневые контейнеры.")
@@ -324,6 +325,7 @@ func _build() -> void:
     place.y = 0.9
     var wall := _box(place, Vector3(2.8, 1.8, 0.35), Color(0.34, 0.22, 0.12))
     wall.name = "PlayerBarricade"
+    wall.set_meta("durability", 60)
     buildings.append(wall)
     wood -= 5
     _message("Баррикада построена. Осталось дерева: %d" % wood)
@@ -362,7 +364,8 @@ func _repair_nearest() -> void:
         _message("Для ремонта нужно 2 дерева.")
         return
     wood -= 2
-    _message("Баррикада укреплена. (Прочность будет добавлена в следующем этапе.)")
+    nearest.set_meta("durability", mini(100, int(nearest.get_meta("durability", 60)) + 25))
+    _message("Баррикада укреплена. Прочность: %d/100" % int(nearest.get_meta("durability", 60)))
 
 func _attack() -> void:
     if ammo <= 0:
@@ -436,8 +439,11 @@ func _process(delta: float) -> void:
     if elapsed >= 45.0:
         elapsed = 0.0
         _advance_day()
-    if infection >= 100:
-        hp = maxi(0, hp - 1)
+    infection_damage_timer += delta
+    if infection >= 100 and infection_damage_timer >= 1.0:
+        infection_damage_timer = 0.0
+        hp = maxi(0, hp - 2)
+        _check_death()
     _refresh()
 
 func _physics_process(delta: float) -> void:
