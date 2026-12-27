@@ -7,6 +7,9 @@ var hp := 100
 var food := 75
 var water := 75
 var ammo := 12
+var reserve_ammo := 36
+var medkits := 1
+var infection := 0
 var wood := 0
 var stamina := 100.0
 var day := 1
@@ -31,6 +34,8 @@ var bite_cooldown := 0.0
 var dead := false
 var buildings: Array[Node3D] = []
 var resource_nodes: Array[Node3D] = []
+var survivor_names := ["Анна", "Марк", "Ирина", "Данила", "София", "Лев", "Мира", "Тимур", "Ева", "Роман"]
+var survivor_roles := ["Медик", "Строитель", "Разведчик", "Фермер", "Механик"]
 
 func _enter_tree() -> void:
     _bind_key("move_forward", KEY_W)
@@ -52,7 +57,7 @@ func _ready() -> void:
     _ui()
     for i in range(9):
         _zombie(Vector3(randf_range(-24, 24), 1, randf_range(-24, 24)))
-    for i in range(6):
+    for i in range(10):
         _survivor(Vector3(randf_range(-30, 30), 1, randf_range(-30, 30)))
     for i in range(18):
         var p := Vector3(randf_range(-42, 42), 0, randf_range(-42, 42))
@@ -164,6 +169,9 @@ func _survivor(p: Vector3) -> void:
     collision.shape = shape
     npc.add_child(collision)
     add_child(npc)
+    npc.set_meta("npc_name", survivor_names[randi() % survivor_names.size()])
+    npc.set_meta("role", survivor_roles[randi() % survivor_roles.size()])
+    npc.set_meta("wander_target", p)
     survivors.append(npc)
 
 func _resource(p: Vector3) -> void:
@@ -192,14 +200,14 @@ func _ui() -> void:
     notice.add_theme_font_size_override("font_size", 18)
     layer.add_child(notice)
     var help := Label.new()
-    help.text = "WASD движение | Shift бег | Мышь обзор | ЛКМ атака | E обыск | R рекрут | B строить | 1 еда | 2 вода | F день | G название | F5/F9 сохранение | Tab курсор"
+    help.text = "WASD движение | Shift бег | Мышь обзор | ЛКМ атака | Q перезарядка | E обыск | R рекрут | B строить | H ремонт | C аптечка | 1 еда | 2 вода | F день | G название | F5/F9 сохранение | Tab курсор"
     help.position = Vector2(18, 850)
     layer.add_child(help)
     _refresh()
 
 func _refresh() -> void:
     if hud:
-        hud.text = "ПОСЛЕДНИЕ 100 000 — 2089\nГосударство: %s\nДень %d | HP %d | Энергия %d | Еда %d | Вода %d\nЖители %d | Мораль %d | Репутация %d\nПатроны %d | Дерево %d | Заражённые %d | Укрытия %d" % [state_name, day, hp, int(stamina), food, water, population, morale, reputation, ammo, wood, zombies.size(), buildings.size()]
+        hud.text = "ПОСЛЕДНИЕ 100 000 — 2089\nГосударство: %s\nДень %d | HP %d | Энергия %d | Еда %d | Вода %d\nЖители %d | Мораль %d | Репутация %d\nПатроны %d/%d | Аптечки %d | Инфекция %d%% | Дерево %d | Заражённые %d | Укрытия %d" % [state_name, day, hp, int(stamina), food, water, population, morale, reputation, ammo, reserve_ammo, medkits, infection, wood, zombies.size(), buildings.size()]
 
 func _message(value: String) -> void:
     if notice:
@@ -239,6 +247,14 @@ func _unhandled_input(event: InputEvent) -> void:
             KEY_2:
                 if water > 0:
                     water -= 1
+                    hp = mini(100, hp + 3)
+                    _message("Вы попили чистой воды.")
+            KEY_Q:
+                _reload()
+            KEY_C:
+                _craft_medkit()
+            KEY_H:
+                _repair_nearest()
             KEY_F5:
                 _save_game()
             KEY_F9:
@@ -276,7 +292,7 @@ func _recruit_survivor() -> void:
     population += 1
     morale = mini(100, morale + 5)
     reputation += 2
-    _message("Выживший вступил в общину. Население: %d" % population)
+    _message("%s (%s) вступил в общину. Население: %d" % [str(nearest.get_meta("npc_name", "Выживший")), str(nearest.get_meta("role", "Житель")), population])
     _refresh()
 
 func _loot() -> void:
@@ -312,6 +328,42 @@ func _build() -> void:
     wood -= 5
     _message("Баррикада построена. Осталось дерева: %d" % wood)
 
+func _reload() -> void:
+    if ammo >= 12 or reserve_ammo <= 0:
+        _message("Перезарядка не требуется или нет патронов в запасе.")
+        return
+    var loaded := mini(12 - ammo, reserve_ammo)
+    ammo += loaded
+    reserve_ammo -= loaded
+    _message("Перезаряжено: %d. В запасе: %d" % [loaded, reserve_ammo])
+
+func _craft_medkit() -> void:
+    if wood < 2 or food < 1:
+        _message("Для аптечки нужны 2 дерева и 1 еда (ткань и спирт заменены ресурсами прототипа).")
+        return
+    wood -= 2
+    food -= 1
+    medkits += 1
+    _message("Собрана аптечка. Всего: %d" % medkits)
+
+func _repair_nearest() -> void:
+    var nearest: Node3D = null
+    var best := 4.0
+    for wall in buildings:
+        if is_instance_valid(wall):
+            var d := player.global_position.distance_to(wall.global_position)
+            if d < best:
+                best = d
+                nearest = wall
+    if nearest == null:
+        _message("Рядом нет построек для ремонта.")
+        return
+    if wood < 2:
+        _message("Для ремонта нужно 2 дерева.")
+        return
+    wood -= 2
+    _message("Баррикада укреплена. (Прочность будет добавлена в следующем этапе.)")
+
 func _attack() -> void:
     if ammo <= 0:
         _message("Нет патронов.")
@@ -319,6 +371,23 @@ func _attack() -> void:
     ammo -= 1
     var nearest: CharacterBody3D = null
     var best := 3.8
+    for npc in survivors:
+        if not is_instance_valid(npc):
+            continue
+        var target: Vector3 = npc.get_meta("wander_target", npc.global_position)
+        if npc.global_position.distance_to(target) < 1.2 or randf() < 0.004:
+            target = npc.global_position + Vector3(randf_range(-5, 5), 0, randf_range(-5, 5))
+            target.x = clamp(target.x, -WORLD_LIMIT, WORLD_LIMIT)
+            target.z = clamp(target.z, -WORLD_LIMIT, WORLD_LIMIT)
+            npc.set_meta("wander_target", target)
+        var stroll := Vector3(target.x - npc.global_position.x, 0, target.z - npc.global_position.z)
+        npc.velocity.x = stroll.normalized().x * 1.0 if stroll.length() > 0.2 else 0.0
+        npc.velocity.z = stroll.normalized().z * 1.0 if stroll.length() > 0.2 else 0.0
+        if not npc.is_on_floor():
+            npc.velocity.y -= 22.0 * delta
+        else:
+            npc.velocity.y = 0
+        npc.move_and_slide()
     for z in zombies:
         if not is_instance_valid(z):
             continue
@@ -339,6 +408,11 @@ func _advance_day() -> void:
     water = maxi(0, water - (2 + population))
     if food == 0 or water == 0:
         morale = maxi(0, morale - 12)
+    if medkits > 0 and hp <= 55:
+        medkits -= 1
+        hp = mini(100, hp + 35)
+        infection = maxi(0, infection - 10)
+        _message("Жители оказали первую помощь: использована аптечка.")
     else:
         morale = mini(100, morale + 4)
     stamina = minf(100.0, stamina + 20.0)
@@ -362,6 +436,8 @@ func _process(delta: float) -> void:
     if elapsed >= 45.0:
         elapsed = 0.0
         _advance_day()
+    if infection >= 100:
+        hp = maxi(0, hp - 1)
     _refresh()
 
 func _physics_process(delta: float) -> void:
@@ -401,6 +477,7 @@ func _physics_process(delta: float) -> void:
             z.velocity.z = 0
             if bite_cooldown <= 0.0:
                 hp = maxi(0, hp - 8)
+                infection = mini(100, infection + 3)
                 bite_cooldown = 0.8
         z.move_and_slide()
     _check_death()
@@ -413,7 +490,7 @@ func _check_death() -> void:
         _message("Вы погибли. Нажмите F9, чтобы загрузить сохранение.")
 
 func _save_game() -> void:
-    var data := {"hp": hp, "food": food, "water": water, "ammo": ammo, "wood": wood, "stamina": stamina, "state_name": state_name, "population": population, "morale": morale, "reputation": reputation, "quests_completed": quests_completed, "day": day, "player_x": player.position.x, "player_y": player.position.y, "player_z": player.position.z}
+    var data := {"hp": hp, "food": food, "water": water, "ammo": ammo, "reserve_ammo": reserve_ammo, "medkits": medkits, "infection": infection, "wood": wood, "stamina": stamina, "state_name": state_name, "population": population, "morale": morale, "reputation": reputation, "quests_completed": quests_completed, "day": day, "player_x": player.position.x, "player_y": player.position.y, "player_z": player.position.z}
     var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
     if file:
         file.store_string(JSON.stringify(data))
@@ -437,6 +514,9 @@ func _load_game() -> void:
     food = int(parsed.get("food", 75))
     water = int(parsed.get("water", 75))
     ammo = int(parsed.get("ammo", 12))
+    reserve_ammo = int(parsed.get("reserve_ammo", 36))
+    medkits = int(parsed.get("medkits", 1))
+    infection = clampi(int(parsed.get("infection", 0)), 0, 100)
     wood = int(parsed.get("wood", 0))
     stamina = float(parsed.get("stamina", 100.0))
     state_name = str(parsed.get("state_name", "Новый союз"))
