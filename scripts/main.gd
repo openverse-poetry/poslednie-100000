@@ -463,7 +463,8 @@ func _advance_day() -> void:
         _zombie(Vector3(randf_range(-35, 35), 1, randf_range(-35, 35)))
     for plot in farm_plots:
         if is_instance_valid(plot):
-            plot.set_meta("growth", int(plot.get_meta("growth", 0)) + 1)
+            var growth_gain := 2 if weather_state == "Дождь" else 1
+            plot.set_meta("growth", int(plot.get_meta("growth", 0)) + growth_gain)
     _check_death()
     _message("Наступил день %d. Запасы уменьшаются." % day)
 
@@ -538,7 +539,10 @@ func _physics_process(delta: float) -> void:
             z.velocity.y -= 22.0 * delta
         else:
             z.velocity.y = 0
-        if (offset.length() < (14.0 if crouching else 28.0) or noise_timer > 0.0) and offset.length() > 1.25:
+        var detection_range := 14.0 if crouching else 28.0
+        if weather_state == "Туман":
+            detection_range *= 0.65
+        if (offset.length() < detection_range or noise_timer > 0.0) and offset.length() > 1.25:
             var chase := Vector3(offset.x, 0, offset.z).normalized()
             z.velocity.x = chase.x * 1.65
             z.velocity.z = chase.z * 1.65
