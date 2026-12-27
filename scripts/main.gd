@@ -740,55 +740,115 @@ func _check_death() -> void:
         _message("Вы погибли. Нажмите F9, чтобы загрузить сохранение.")
 
 func _save_game() -> void:
-    var data := {"storage_wood": storage_wood, "storage_food": storage_food, "storage_water": storage_water, "crouching": crouching, "bandages": bandages, "clean_water": clean_water, "seeds": seeds, "crops": crops, "traps": traps, "experience": experience, "player_level": player_level, "weather_state": weather_state, "world_clock": world_clock, "hp": hp, "food": food, "water": water, "ammo": ammo, "reserve_ammo": reserve_ammo, "medkits": medkits, "infection": infection, "wood": wood, "stamina": stamina, "state_name": state_name, "population": population, "morale": morale, "reputation": reputation, "quests_completed": quests_completed, "day": day, "player_x": player.position.x, "player_y": player.position.y, "player_z": player.position.z}
-    var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
-    if file:
-        file.store_string(JSON.stringify(data))
-        _message("Игра сохранена.")
-    else:
-        _message("Не удалось сохранить игру.")
+    var data := {
+        "save_version": 1,
+        "saved_at_unix": int(Time.get_unix_time_from_system()),
+        "storage_wood": storage_wood, "storage_food": storage_food, "storage_water": storage_water,
+        "crouching": crouching, "bandages": bandages, "clean_water": clean_water,
+        "seeds": seeds, "crops": crops, "traps": traps, "experience": experience,
+        "player_level": player_level, "weather_state": weather_state, "world_clock": world_clock,
+        "hp": hp, "food": food, "water": water, "ammo": ammo, "reserve_ammo": reserve_ammo,
+        "medkits": medkits, "infection": infection, "wood": wood, "stamina": stamina,
+        "state_name": state_name, "population": population, "morale": morale,
+        "reputation": reputation, "quests_completed": quests_completed, "day": day,
+        "player_x": player.position.x, "player_y": player.position.y, "player_z": player.position.z
+    }
+    var temp_path := SAVE_PATH + ".tmp"
+    var file := FileAccess.open(temp_path, FileAccess.WRITE)
+    if file == null:
+        _message("Не удалось создать временный файл сохранения.")
+        return
+    file.store_string(JSON.stringify(data))
+    file.flush()
+    file.close()
+    var absolute_temp := ProjectSettings.globalize_path(temp_path)
+    var absolute_save := ProjectSettings.globalize_path(SAVE_PATH)
+    if FileAccess.file_exists(SAVE_PATH):
+        var remove_error := DirAccess.remove_absolute(absolute_save)
+        if remove_error != OK:
+            DirAccess.remove_absolute(absolute_temp)
+            _message("Не удалось заменить старое сохранение.")
+            return
+    var rename_error := DirAccess.rename_absolute(absolute_temp, absolute_save)
+    if rename_error != OK:
+        _message("Не удалось завершить сохранение.")
+        return
+    _message("Игра сохранена (версия данных 1).")
+
+
+func _save_int(data: Dictionary, key: String, fallback: int, minimum: int, maximum: int) -> int:
+    var value: Variant = data.get(key, fallback)
+    if typeof(value) != TYPE_INT and typeof(value) != TYPE_FLOAT:
+        return fallback
+    return clampi(int(value), minimum, maximum)
+
+
+func _save_float(data: Dictionary, key: String, fallback: float, minimum: float, maximum: float) -> float:
+    var value: Variant = data.get(key, fallback)
+    if typeof(value) != TYPE_INT and typeof(value) != TYPE_FLOAT:
+        return fallback
+    return clampf(float(value), minimum, maximum)
+
 
 func _load_game() -> void:
     if not FileAccess.file_exists(SAVE_PATH):
         _message("Сохранение не найдено. Нажмите F5 для сохранения.")
         return
     var file := FileAccess.open(SAVE_PATH, FileAccess.READ)
-    if not file:
+    if file == null:
         _message("Не удалось открыть сохранение.")
         return
     var parsed: Variant = JSON.parse_string(file.get_as_text())
+    file.close()
     if typeof(parsed) != TYPE_DICTIONARY:
         _message("Файл сохранения повреждён.")
         return
-    storage_wood = int(parsed.get("storage_wood", 0))
-    storage_food = int(parsed.get("storage_food", 0))
-    storage_water = int(parsed.get("storage_water", 0))
-    crouching = bool(parsed.get("crouching", false))
-    bandages = int(parsed.get("bandages", 2))
-    clean_water = int(parsed.get("clean_water", 0))
-    seeds = int(parsed.get("seeds", 3))
-    crops = int(parsed.get("crops", 0))
-    traps = int(parsed.get("traps", 0))
-    experience = int(parsed.get("experience", 0))
-    player_level = maxi(1, int(parsed.get("player_level", 1)))
-    weather_state = str(parsed.get("weather_state", "Ясно"))
-    world_clock = float(parsed.get("world_clock", 8.0))
-    hp = int(parsed.get("hp", 100))
-    food = int(parsed.get("food", 75))
-    water = int(parsed.get("water", 75))
-    ammo = int(parsed.get("ammo", 12))
-    reserve_ammo = int(parsed.get("reserve_ammo", 36))
-    medkits = int(parsed.get("medkits", 1))
-    infection = clampi(int(parsed.get("infection", 0)), 0, 100)
-    wood = int(parsed.get("wood", 0))
-    stamina = float(parsed.get("stamina", 100.0))
-    state_name = str(parsed.get("state_name", "Новый союз"))
-    population = maxi(1, int(parsed.get("population", 1)))
-    morale = clampi(int(parsed.get("morale", 70)), 0, 100)
-    reputation = int(parsed.get("reputation", 0))
-    quests_completed = int(parsed.get("quests_completed", 0))
-    day = int(parsed.get("day", 1))
-    player.position = Vector3(float(parsed.get("player_x", 0)), float(parsed.get("player_y", 1)), float(parsed.get("player_z", 0)))
+    var data: Dictionary = parsed
+    # Saves without a version are treated as legacy version 1.
+    var save_version := _save_int(data, "save_version", 1, 1, 999)
+    if save_version > 1:
+        _message("Сохранение создано более новой версией игры.")
+        return
+
+    storage_wood = _save_int(data, "storage_wood", 0, 0, 1000000)
+    storage_food = _save_int(data, "storage_food", 0, 0, 1000000)
+    storage_water = _save_int(data, "storage_water", 0, 0, 1000000)
+    crouching = bool(data.get("crouching", false))
+    bandages = _save_int(data, "bandages", 2, 0, 999)
+    clean_water = _save_int(data, "clean_water", 0, 0, 999999)
+    seeds = _save_int(data, "seeds", 3, 0, 999999)
+    crops = _save_int(data, "crops", 0, 0, 999999)
+    traps = _save_int(data, "traps", 0, 0, 999999)
+    experience = _save_int(data, "experience", 0, 0, 999999999)
+    player_level = _save_int(data, "player_level", 1, 1, 100000)
+    var saved_weather := str(data.get("weather_state", "Ясно"))
+    weather_state = saved_weather if saved_weather in ["Ясно", "Дождь", "Туман", "Холодный ветер"] else "Ясно"
+    world_clock = _save_float(data, "world_clock", 8.0, 0.0, 24.0)
+    hp = _save_int(data, "hp", 100, 0, 100)
+    food = _save_int(data, "food", 75, 0, 1000000)
+    water = _save_int(data, "water", 75, 0, 1000000)
+    ammo = _save_int(data, "ammo", 12, 0, 12)
+    reserve_ammo = _save_int(data, "reserve_ammo", 36, 0, 1000000)
+    medkits = _save_int(data, "medkits", 1, 0, 999999)
+    infection = _save_int(data, "infection", 0, 0, 100)
+    wood = _save_int(data, "wood", 0, 0, 1000000)
+    stamina = _save_float(data, "stamina", 100.0, 0.0, 100.0)
+    var saved_name := str(data.get("state_name", "Новый союз")).strip_edges()
+    state_name = saved_name.left(32) if not saved_name.is_empty() else "Новый союз"
+    population = _save_int(data, "population", 1, 1, 100000)
+    morale = _save_int(data, "morale", 70, 0, 100)
+    reputation = _save_int(data, "reputation", 0, -1000000, 1000000)
+    quests_completed = _save_int(data, "quests_completed", 0, 0, 100000000)
+    day = _save_int(data, "day", 1, 1, 100000000)
+    player.position = Vector3(
+        _save_float(data, "player_x", 0.0, -WORLD_LIMIT, WORLD_LIMIT),
+        _save_float(data, "player_y", 1.0, 0.0, 100.0),
+        _save_float(data, "player_z", 0.0, -WORLD_LIMIT, WORLD_LIMIT)
+    )
     dead = hp <= 0
-    _message("Сохранение загружено.")
+    if dead:
+        Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+    else:
+        Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+    _message("Сохранение загружено и проверено.")
     _refresh()
