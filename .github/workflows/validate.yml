@@ -15,7 +15,7 @@ jobs:
           use-dotnet: false
       - name: Import and parse project
         run: godot --headless --editor --path . --quit
-      - name: Verify project files
+      - name: Test inventory system\n        run: godot --headless --path . --script res://tests/test_inventory.gd\n      - name: Verify project files
         run: |
           test -f project.godot
           test -f scenes/main.tscn
