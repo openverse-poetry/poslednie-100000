@@ -1,0 +1,4 @@
+node_modules/
+world-save.json
+.env
+.DS_Store
