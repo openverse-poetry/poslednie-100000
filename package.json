@@ -1,0 +1,13 @@
+{
+  "name": "poslednie-100000",
+  "version": "0.3.0",
+  "private": true,
+  "description": "ПОСЛЕДНИЕ 100 000 — 3D survival game beta",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "ws": "^8.18.0"
+  }
+}
