@@ -374,23 +374,6 @@ func _attack() -> void:
     ammo -= 1
     var nearest: CharacterBody3D = null
     var best := 3.8
-    for npc in survivors:
-        if not is_instance_valid(npc):
-            continue
-        var target: Vector3 = npc.get_meta("wander_target", npc.global_position)
-        if npc.global_position.distance_to(target) < 1.2 or randf() < 0.004:
-            target = npc.global_position + Vector3(randf_range(-5, 5), 0, randf_range(-5, 5))
-            target.x = clamp(target.x, -WORLD_LIMIT, WORLD_LIMIT)
-            target.z = clamp(target.z, -WORLD_LIMIT, WORLD_LIMIT)
-            npc.set_meta("wander_target", target)
-        var stroll := Vector3(target.x - npc.global_position.x, 0, target.z - npc.global_position.z)
-        npc.velocity.x = stroll.normalized().x * 1.0 if stroll.length() > 0.2 else 0.0
-        npc.velocity.z = stroll.normalized().z * 1.0 if stroll.length() > 0.2 else 0.0
-        if not npc.is_on_floor():
-            npc.velocity.y -= 22.0 * delta
-        else:
-            npc.velocity.y = 0
-        npc.move_and_slide()
     for z in zombies:
         if not is_instance_valid(z):
             continue
@@ -466,6 +449,23 @@ func _physics_process(delta: float) -> void:
     player.move_and_slide()
     player.global_position.x = clamp(player.global_position.x, -WORLD_LIMIT, WORLD_LIMIT)
     player.global_position.z = clamp(player.global_position.z, -WORLD_LIMIT, WORLD_LIMIT)
+    for npc in survivors:
+        if not is_instance_valid(npc):
+            continue
+        var target: Vector3 = npc.get_meta("wander_target", npc.global_position)
+        if npc.global_position.distance_to(target) < 1.2 or randf() < 0.004:
+            target = npc.global_position + Vector3(randf_range(-5, 5), 0, randf_range(-5, 5))
+            target.x = clamp(target.x, -WORLD_LIMIT, WORLD_LIMIT)
+            target.z = clamp(target.z, -WORLD_LIMIT, WORLD_LIMIT)
+            npc.set_meta("wander_target", target)
+        var stroll := Vector3(target.x - npc.global_position.x, 0, target.z - npc.global_position.z)
+        npc.velocity.x = stroll.normalized().x * 1.0 if stroll.length() > 0.2 else 0.0
+        npc.velocity.z = stroll.normalized().z * 1.0 if stroll.length() > 0.2 else 0.0
+        if not npc.is_on_floor():
+            npc.velocity.y -= 22.0 * delta
+        else:
+            npc.velocity.y = 0
+        npc.move_and_slide()
     for z in zombies:
         if not is_instance_valid(z):
             continue
