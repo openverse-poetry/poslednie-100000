@@ -44,6 +44,10 @@ var weather_state := "Ясно"
 var weather_timer := 0.0
 var noise_timer := 0.0
 var dodge_cooldown := 0.0
+var crouching := false
+var storage_wood := 0
+var storage_food := 0
+var storage_water := 0
 var dead := false
 var buildings: Array[Node3D] = []
 var resource_nodes: Array[Node3D] = []
@@ -294,6 +298,14 @@ func _unhandled_input(event: InputEvent) -> void:
                 _daily_quest()
             KEY_SPACE:
                 _dodge()
+            KEY_Z:
+                _melee_attack()
+            KEY_U:
+                _toggle_crouch()
+            KEY_I:
+                _use_storage()
+            KEY_Y:
+                _whistle()
             KEY_F5:
                 _save_game()
             KEY_F9:
@@ -423,7 +435,9 @@ func _attack() -> void:
     if nearest:
         zombies.erase(nearest)
         nearest.queue_free()
-        _message("Заражённый остановлен.")
+        experience += 5
+        _check_level_up()
+        _message("Заражённый остановлен: +5 XP.")
     else:
         _message("Выстрел в пустоту. Подойдите ближе.")
 
@@ -485,7 +499,7 @@ func _physics_process(delta: float) -> void:
     var input_vector := Vector2(Input.get_action_strength("move_right") - Input.get_action_strength("move_left"), Input.get_action_strength("move_back") - Input.get_action_strength("move_forward")).normalized()
     var direction := (player.transform.basis * Vector3(input_vector.x, 0, input_vector.y)).normalized()
     var sprinting := Input.is_key_pressed(KEY_SHIFT) and stamina > 1.0 and input_vector.length() > 0.0
-    var speed := 8.5 if sprinting else 5.0
+    var speed := 8.5 if sprinting else (2.2 if crouching else 5.0)
     if sprinting:
         stamina = maxf(0.0, stamina - 24.0 * delta)
     else:
@@ -524,7 +538,7 @@ func _physics_process(delta: float) -> void:
             z.velocity.y -= 22.0 * delta
         else:
             z.velocity.y = 0
-        if (offset.length() < 28.0 or noise_timer > 0.0) and offset.length() > 1.25:
+        if (offset.length() < (14.0 if crouching else 28.0) or noise_timer > 0.0) and offset.length() > 1.25:
             var chase := Vector3(offset.x, 0, offset.z).normalized()
             z.velocity.x = chase.x * 1.65
             z.velocity.z = chase.z * 1.65
@@ -536,6 +550,16 @@ func _physics_process(delta: float) -> void:
                 infection = mini(100, infection + 3)
                 bite_cooldown = 0.8
         z.move_and_slide()
+        for trap in trap_nodes:
+            if is_instance_valid(trap) and z.global_position.distance_to(trap.global_position) < 1.0:
+                zombies.erase(z)
+                trap_nodes.erase(trap)
+                trap.queue_free()
+                z.queue_free()
+                traps = maxi(0, traps - 1)
+                experience += 3
+                _check_level_up()
+                break
     _check_death()
     _refresh()
 
@@ -653,6 +677,58 @@ func _check_level_up() -> void:
         stamina = 100.0
         _message("Новый уровень: %d." % player_level)
 
+
+func _melee_attack() -> void:
+    if stamina < 12.0:
+        _message("Недостаточно энергии для удара.")
+        return
+    stamina -= 12.0
+    var target: CharacterBody3D = null
+    var nearest := 2.0
+    for z in zombies:
+        if is_instance_valid(z):
+            var d := player.global_position.distance_to(z.global_position)
+            if d < nearest:
+                nearest = d
+                target = z
+    if target:
+        zombies.erase(target)
+        target.queue_free()
+        experience += 4
+        _check_level_up()
+        _message("Заражённый убит в ближнем бою: +4 XP.")
+    else:
+        _message("В радиусе удара нет заражённых.")
+
+func _toggle_crouch() -> void:
+    crouching = not crouching
+    _message("Вы %s. Шум и радиус обнаружения уменьшены." % ("присели" if crouching else "встали"))
+
+func _use_storage() -> void:
+    if wood > 0 or food > 0 or water > 0:
+        storage_wood += wood
+        storage_food += food
+        storage_water += water
+        wood = 0
+        food = 0
+        water = 0
+        _message("Ресурсы помещены в общий склад поселения.")
+    else:
+        wood += storage_wood
+        food += storage_food
+        water += storage_water
+        storage_wood = 0
+        storage_food = 0
+        storage_water = 0
+        _message("Ресурсы забраны со склада.")
+
+func _whistle() -> void:
+    noise_timer = 3.0
+    for npc in survivors:
+        if is_instance_valid(npc):
+            npc.set_meta("wander_target", player.global_position + Vector3(randf_range(-2, 2), 0, randf_range(-2, 2)))
+    _message("Свист: выжившие собираются рядом, но заражённые слышат звук.")
+
 func _check_death() -> void:
     if hp <= 0 and not dead:
         dead = true
@@ -660,7 +736,7 @@ func _check_death() -> void:
         _message("Вы погибли. Нажмите F9, чтобы загрузить сохранение.")
 
 func _save_game() -> void:
-    var data := {"bandages": bandages, "clean_water": clean_water, "seeds": seeds, "crops": crops, "traps": traps, "experience": experience, "player_level": player_level, "weather_state": weather_state, "world_clock": world_clock, "hp": hp, "food": food, "water": water, "ammo": ammo, "reserve_ammo": reserve_ammo, "medkits": medkits, "infection": infection, "wood": wood, "stamina": stamina, "state_name": state_name, "population": population, "morale": morale, "reputation": reputation, "quests_completed": quests_completed, "day": day, "player_x": player.position.x, "player_y": player.position.y, "player_z": player.position.z}
+    var data := {"storage_wood": storage_wood, "storage_food": storage_food, "storage_water": storage_water, "crouching": crouching, "bandages": bandages, "clean_water": clean_water, "seeds": seeds, "crops": crops, "traps": traps, "experience": experience, "player_level": player_level, "weather_state": weather_state, "world_clock": world_clock, "hp": hp, "food": food, "water": water, "ammo": ammo, "reserve_ammo": reserve_ammo, "medkits": medkits, "infection": infection, "wood": wood, "stamina": stamina, "state_name": state_name, "population": population, "morale": morale, "reputation": reputation, "quests_completed": quests_completed, "day": day, "player_x": player.position.x, "player_y": player.position.y, "player_z": player.position.z}
     var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
     if file:
         file.store_string(JSON.stringify(data))
@@ -680,6 +756,10 @@ func _load_game() -> void:
     if typeof(parsed) != TYPE_DICTIONARY:
         _message("Файл сохранения повреждён.")
         return
+    storage_wood = int(parsed.get("storage_wood", 0))
+    storage_food = int(parsed.get("storage_food", 0))
+    storage_water = int(parsed.get("storage_water", 0))
+    crouching = bool(parsed.get("crouching", false))
     bandages = int(parsed.get("bandages", 2))
     clean_water = int(parsed.get("clean_water", 0))
     seeds = int(parsed.get("seeds", 3))
