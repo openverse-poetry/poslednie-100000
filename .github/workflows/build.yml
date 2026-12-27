@@ -1,0 +1,36 @@
+name: Build 0.5.0 Beta
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v0.5.0*"
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Windows Desktop
+            artifact: Windows
+          - platform: Linux
+            artifact: Linux
+          - platform: macOS
+            artifact: macOS
+    steps:
+      - uses: actions/checkout@v4
+      - uses: firebelley/godot-export@v6
+        with:
+          godot_executable_download_url: https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
+          godot_export_templates_download_url: https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_export_templates.tpz
+          exportable: true
+          archive_output: true
+          export_debug: false
+          presets: ${{ matrix.platform }}
+          project_path: ./
+          output: build/${{ matrix.artifact }}/Last100000.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Last100000-${{ matrix.artifact }}
+          path: build/${{ matrix.artifact }}/Last100000.zip
+          if-no-files-found: error
