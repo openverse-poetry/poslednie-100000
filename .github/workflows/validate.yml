@@ -16,7 +16,7 @@ jobs:
       - name: Import and parse project
         run: godot --headless --editor --path . --quit
       - name: Test inventory system
-        run: godot --headless --path . --script res://tests/test_inventory.gd
+        run: godot --headless --path . --script res://tests/test_inventory.gd --quit-after 3
       - name: Verify project files
         run: |
           test -f project.godot
