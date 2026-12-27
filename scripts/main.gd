@@ -222,6 +222,11 @@ func _ui() -> void:
     name_input.visible = false
     name_input.text_submitted.connect(_set_state_name)
     layer.add_child(name_input)
+    inventory_panel = Label.new()
+    inventory_panel.position = Vector2(18, 210)
+    inventory_panel.add_theme_font_size_override("font_size", 16)
+    inventory_panel.visible = false
+    layer.add_child(inventory_panel)
     notice = Label.new()
     notice.position = Vector2(18, 110)
     notice.add_theme_font_size_override("font_size", 18)
