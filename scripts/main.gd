@@ -18,6 +18,7 @@ var yaw := 0.0
 var pitch := -0.2
 var elapsed := 0.0
 var notice_time := 0.0
+var bite_cooldown := 0.0
 var dead := false
 var buildings: Array[Node3D] = []
 var resource_nodes: Array[Node3D] = []
@@ -270,6 +271,7 @@ func _process(delta: float) -> void:
     if dead:
         return
     elapsed += delta
+    bite_cooldown = maxf(0.0, bite_cooldown - delta)
     notice_time = maxf(0.0, notice_time - delta)
     if notice_time == 0.0 and notice:
         notice.text = ""
@@ -308,7 +310,7 @@ func _physics_process(delta: float) -> void:
         elif offset.length() <= 1.25:
             z.velocity.x = 0
             z.velocity.z = 0
-            hp = maxi(0, hp - 8 * delta)
+            if bite_cooldown <= 0.0:\n                hp = maxi(0, hp - 8)\n                bite_cooldown = 0.8
         z.move_and_slide()
     _check_death()
     _refresh()
