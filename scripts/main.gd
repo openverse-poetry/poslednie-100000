@@ -227,7 +227,7 @@ func _ui() -> void:
     notice.add_theme_font_size_override("font_size", 18)
     layer.add_child(notice)
     var help := Label.new()
-    help.text = "WASD движение | Shift бег | Мышь обзор | ЛКМ атака | Q перезарядка | E обыск | R рекрут | B строить | H ремонт | C аптечка | 1 еда | 2 вода | F день | G название | F5/F9 сохранение | Tab курсор"
+    help.text = "WASD движение | Shift бег | Мышь обзор | ЛКМ атака | E обыск | I инвентарь | L склад | R рекрут | B строить | H ремонт | F5/F9 сохранение"
     help.position = Vector2(18, 850)
     layer.add_child(help)
     _refresh()
