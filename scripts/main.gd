@@ -232,7 +232,7 @@ func _ui() -> void:
     notice.add_theme_font_size_override("font_size", 18)
     layer.add_child(notice)
     var help := Label.new()
-    help.text = "WASD движение | Shift бег | Мышь обзор | ЛКМ атака | E обыск | I инвентарь | L склад | R рекрут | B строить | H ремонт | F5/F9 сохранение"
+    help.text = "WASD движение | Shift бег | Мышь обзор | ЛКМ атака | E обыск | I инвентарь | 3 бинт | 4 еда | 5 вода | 6 аптечка | L склад | R рекрут | B строить | H ремонт | F5/F9 сохранение"
     help.position = Vector2(18, 850)
     layer.add_child(help)
     _refresh()
@@ -292,6 +292,14 @@ func _unhandled_input(event: InputEvent) -> void:
                 _reload()
             KEY_C:
                 _craft_medkit()
+            KEY_3:
+                _use_inventory_supply("bandage")
+            KEY_4:
+                _use_inventory_supply("canned_food")
+            KEY_5:
+                _use_inventory_supply("water")
+            KEY_6:
+                _use_inventory_supply("medkit")
             KEY_H:
                 _repair_nearest()
             KEY_V:
@@ -591,6 +599,35 @@ func _physics_process(delta: float) -> void:
                 _check_level_up()
                 break
     _check_death()
+    _refresh()
+
+
+func _use_inventory_supply(item_id: String) -> void:
+    if item_id == "bandage":
+        if hp >= 100 or not inventory.remove_item("bandage", 1):
+            _message("Нет бинта или здоровье уже полное.")
+            return
+        hp = mini(100, hp + 20)
+        _message("Использован бинт: здоровье +20.")
+    elif item_id == "canned_food":
+        if not inventory.remove_item("canned_food", 1):
+            _message("В инвентаре нет консервов.")
+            return
+        food += 15
+        _message("Консервы съедены: запас еды +15.")
+    elif item_id == "water":
+        if not inventory.remove_item("water", 1):
+            _message("В инвентаре нет бутылки воды.")
+            return
+        water += 15
+        _message("Выпита вода: запас воды +15.")
+    elif item_id == "medkit":
+        if hp >= 100 or not inventory.remove_item("medkit", 1):
+            _message("Нет аптечки или здоровье уже полное.")
+            return
+        hp = mini(100, hp + 55)
+        infection = maxi(0, infection - 8)
+        _message("Аптечка использована: здоровье +55, инфекция снижена.")
     _refresh()
 
 
