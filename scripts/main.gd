@@ -163,7 +163,7 @@ func _ui() -> void:
 
 func _refresh() -> void:
     if hud:
-        hud.text = "ПОСЛЕДНИЕ 100 000 — 2089\nДень %d | HP %d | Еда %d | Вода %d\nПатроны %d | Дерево %d | Заражённые %d | Укрытия %d" % [day, hp, food, water, ammo, wood, zombies.size(), buildings.size()]
+        hud.text = "ПОСЛЕДНИЕ 100 000 — 2089\nДень %d | HP %d | Энергия %d | Еда %d | Вода %d\nПатроны %d | Дерево %d | Заражённые %d | Укрытия %d" % [day, hp, int(stamina), food, water, ammo, wood, zombies.size(), buildings.size()]
 
 func _message(value: String) -> void:
     if notice:
@@ -317,7 +317,9 @@ func _physics_process(delta: float) -> void:
         elif offset.length() <= 1.25:
             z.velocity.x = 0
             z.velocity.z = 0
-            if bite_cooldown <= 0.0:\n                hp = maxi(0, hp - 8)\n                bite_cooldown = 0.8
+            if bite_cooldown <= 0.0:
+                hp = maxi(0, hp - 8)
+                bite_cooldown = 0.8
         z.move_and_slide()
     _check_death()
     _refresh()
