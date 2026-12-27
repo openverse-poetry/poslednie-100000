@@ -238,6 +238,9 @@ func _ui() -> void:
     _refresh()
 
 func _refresh() -> void:
+    if inventory_panel:
+        inventory_panel.visible = inventory_open
+        inventory_panel.text = "ИНВЕНТАРЬ (I)\n" + inventory.describe() if inventory_open else ""
     if hud:
         hud.text = "ПОСЛЕДНИЕ 100 000 — 2089\nГосударство: %s\nДень %d | HP %d | Энергия %d | Еда %d | Вода %d\nЖители %d | Мораль %d | Репутация %d\nПатроны %d/%d | Аптечки %d | Инфекция %d%% | Дерево %d | Заражённые %d | Укрытия %d" % [state_name, day, hp, int(stamina), food, water, population, morale, reputation, ammo, reserve_ammo, medkits, infection, wood, zombies.size(), buildings.size()]
 
@@ -316,6 +319,9 @@ func _unhandled_input(event: InputEvent) -> void:
             KEY_U:
                 _toggle_crouch()
             KEY_I:
+                inventory_open = not inventory_open
+                _message("Инвентарь открыт." if inventory_open else "Инвентарь закрыт.")
+            KEY_L:
                 _use_storage()
             KEY_Y:
                 _whistle()
@@ -372,9 +378,16 @@ func _loot() -> void:
     if nearest:
         resource_nodes.erase(nearest)
         nearest.queue_free()
-        wood += randi_range(2, 5)
-        food += randi_range(1, 3)
-        reserve_ammo += randi_range(3, 8)
+        var found_wood := randi_range(2, 5)
+        var found_food := randi_range(1, 3)
+        var found_ammo := randi_range(3, 8)
+        wood += found_wood
+        food += found_food
+        reserve_ammo += found_ammo
+        inventory.add_item("wood", found_wood)
+        inventory.add_item("canned_food", found_food)
+        inventory.add_item("ammo", found_ammo)
+        inventory.add_item("scrap", randi_range(1, 3))
         _message("Ящик обыскан: ресурсы найдены.")
     else:
         _message("Рядом нет ящиков. Ищите коричневые контейнеры.")
